@@ -1,5 +1,15 @@
 # Release notes
 
+## 0.3.25
+
+Use **0.3.25** with **Rider 2026.3.1 on Windows, build `RD-263.8311.205`**. Use 0.3.24 for Rider 2026.3.0.2 (`RD-263.7307.355`).
+
+The build and plugin descriptor now require the new Rider build. The SDK lock pins the updated `rider-model.jar` by size and SHA-256. The ten C++ tools compiled against the new host, and regenerating the protocol produced the same Kotlin and C# sources. Plugin Verifier 1.411 reported **Compatible**.
+
+An independent build of the 55-file source snapshot reproduced the 405,498-byte plugin ZIP tested in Rider. All 27 scheduled tasks executed offline using existing dependency caches, and all six isolated checks passed, including 57 SDK downloader cases.
+
+After Rider finished indexing the Unreal Engine sources, all eight Lyra calls returned `ok`. Seven complete responses matched 0.3.24. The diagnostics tool returned the same four warnings, with one additional raw highlight below the warning threshold. The upstream query again identified `UActorComponent::EndPlay` correctly. To obtain the canonical signature and implementation location, use `resharper_cpp_inspect_symbol` at the position the upstream query returns. [Validation record](docs/VALIDATION.md)
+
 ## 0.3.24
 
 Use version **0.3.24** with **Rider 2026.3.0.2 on Windows, build `RD-263.7307.355`**. Use 0.3.23 for Rider 2026.3.0.1 (`RD-263.7307.325`).

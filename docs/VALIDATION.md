@@ -4,7 +4,39 @@ This record describes observed development results for a ReSharper C++ plugin de
 
 The observations below identify the Rider and plugin revisions tested; coverage is limited to the listed environments and scenarios.
 
-## Current release 0.3.24
+## Current release 0.3.25
+
+On 2026-12-08, validation used **Rider 2026.3.1 on Windows, build `RD-263.8311.205`**. Both compatibility bounds in the packaged descriptor require that build.
+
+### Build and installed package
+
+The matching Rider SDK contains a new `lib/rd/rider-model.jar`. Its CRC-32 matched the archive's directory entry, and independent extraction verified the locked size and SHA-256. Regenerating the plugin protocol produced the same Kotlin and C# sources as 0.3.24. [RD model details](BUILDING.md#obtain-the-rd-model-input)
+
+The Kotlin frontend compiled with Rider's JBR 25.0.5.1. The C# backend compiled with .NET SDK 10.0.401 against the installed ReSharperHost assemblies. Packaging, configuration validation and all five isolated plugin checks passed. Plugin Verifier 1.411 reported **Compatible** for the 405,498-byte ZIP. The installed JAR and DLL matched their packaged entries by SHA-256. The main backend loaded assembly version `0.3.25.0` and opened the Lyra solution.
+
+### Rebuilding 0.3.25 from public source
+
+The 55-file snapshot's own `build.ps1` executed all 27 scheduled tasks in 8 minutes 4 seconds with `--offline --rerun-tasks --no-build-cache`, using the locked RD model and existing dependency caches. All six isolated checks passed, including 57 loopback SDK downloader cases. Plugin Verifier 1.411 reported **Compatible** for `RD-263.8311.205` and downloaded 0 bytes during verification.
+
+The rebuilt ZIP matched the installed and tested package byte for byte. Its SHA-256 was `A66B6CB3AE047B259253A84778095F784FF79C7E50C54A05E0F957DE5EA37357`. A post-build comparison verified all 55 source inputs, including both generated protocol files.
+
+### Installed Lyra regression
+
+Codex discovered all ten tools. After Rider completed background indexing of the Unreal Engine sources, it served the same seven read-only scenarios and one follow-up inspection as in 0.3.24. All eight calls returned `ok` with empty query diagnostics. Each paged result fit on one page with zero skipped items. Seven complete responses matched 0.3.24. The diagnostics response differed only in counts of raw and below-threshold highlights.
+
+| Scenario | Result after Engine indexing |
+| --- | --- |
+| Exact search and inspection | Two `IsExperienceLoaded` candidates. The component method had signature `bool() const`, one declaration and one definition. |
+| Direct references and file outline | The same 13 reference locations and contexts, and the same 37 component header entries in source order. |
+| Direct base types | `UGameStateComponent` and `ILoadingProcessInterface`. |
+| Upstream override and inspection | One direct `UActorComponent::EndPlay`. The hierarchy summary and the separate inspection reproduced their respective 0.3.24 responses. |
+| ShooterCore diagnostics | The same four warnings in `AimAssistTargetManagerComponent.cpp`. Unused includes appeared on lines 9 and 15, an unused local on line 171, and unreachable code on line 213. The warning threshold excluded 1,585 of 1,589 raw highlights, compared with 1,584 of 1,588 in 0.3.24. |
+
+The upstream `EndPlay` summary pointed to `ActorComponent.h:949:26`, reported zero declarations and one definition, and included the parameter name in its signature. Inspecting that position returned `void(EEndPlayReason::Type)`, one declaration and one definition, with navigation to `ActorComponent.cpp:1664:23`.
+
+During background Engine indexing, an earlier run found only the header declaration in both the upstream result and the follow-up inspection. The main backend logged three main-thread watchdog events during that run. One named the direct-base RD request and lasted about 0.65 seconds. The final run after Engine indexing logged no plugin exception or main-thread watchdog. The lightweight backend twice logged the previously observed missing C++ service while constructing the plugin component. The main backend served both runs.
+
+## Previous compatibility release 0.3.24
 
 On 2026-11-27, validation used **Rider 2026.3.0.2 on Windows, build `RD-263.7307.355`**. The build and the packaged plugin descriptor both require that exact Rider build.
 
@@ -468,7 +500,7 @@ Plugin Verifier **1.410** reported **Compatible** against **`RD-262.10315.191`**
 
 ## Interpretation and limits
 
-- Version 0.3.24 targets Rider 2026.3.0.2 on Windows (`RD-263.7307.355`). The installed sample covers seven read-only scenarios and a follow-up inspection of the `EndPlay` summary. Other coverage applies to the Rider and plugin versions recorded with each run.
+- Version 0.3.25 targets Rider 2026.3.1 on Windows (`RD-263.8311.205`). The installed sample covers seven read-only scenarios and a follow-up inspection of the `EndPlay` summary. Other coverage applies to the Rider and plugin versions recorded with each run.
 - Measured times are observations from selected local queries, not benchmarks, service-level targets, or performance guarantees. Cold Rider computations may be slow; moving a query off the primary thread does not guarantee an entirely hitch-free IDE.
 - Semantic coverage follows Rider's loaded project model, index, PSI contexts, and ability to map physical files. Empty, partial, unsupported, or not-indexed results must be interpreted using the response diagnostics; no text-search fallback is used to simulate semantic success.
 - An available primary-file context does not guarantee that position-based queries can reach it. The external-source routing gap and EndPlay summary inconsistency described for 0.3.17 remain unresolved; a successful status alone is not proof that all metadata or result sets are complete.
