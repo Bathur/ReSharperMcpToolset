@@ -4,7 +4,41 @@ This record describes observed development results for a ReSharper C++ plugin de
 
 The observations below identify the Rider and plugin revisions tested; coverage is limited to the listed environments and scenarios.
 
-## Current release 0.3.25
+## Current release 0.3.26
+
+On 2026-12-19, validation used **Rider 2026.3.2 on Windows, build `RD-263.9005.99`**. The build and both compatibility bounds in the packaged descriptor require this exact Rider build.
+
+### Build and installed package
+
+The 2026.3.2 SDK supplied a new `lib/rd/rider-model.jar`. Its CRC-32 matched the ZIP directory entry, and a second extraction verified the locked size and SHA-256. Regenerating the protocol produced the same Kotlin and C# sources as 0.3.25. [RD model details](BUILDING.md#obtain-the-rd-model-input)
+
+The Kotlin frontend compiled with Rider's JBR 25.0.5.1. The C# backend compiled with .NET SDK 10.0.401 against Rider's ReSharperHost assemblies. Packaging, configuration validation and all five isolated plugin checks passed. Plugin Verifier 1.411 reported **Compatible** for the 405,498-byte ZIP. The installed JAR and DLL matched their packaged entries by SHA-256. The main backend loaded assembly version `0.3.26.0` and opened the Lyra solution.
+
+### Rebuilding 0.3.26 from public source
+
+The 55-file snapshot's own `build.ps1` ran all 27 tasks in 7 minutes 18 seconds with `--offline --rerun-tasks --no-build-cache`, using the locked RD model and existing dependency caches. All six isolated checks passed, including 57 SDK downloader cases against a local HTTP fixture. Plugin Verifier 1.411 reported **Compatible** for `RD-263.9005.99` and downloaded 0 bytes during verification.
+
+The build left all 55 source files unchanged. The rebuilt plugin ZIP matched the package tested in Rider byte for byte. Its SHA-256 is `F3BED4EE69B68B9A5E517120D0C306357BC698A773C1CDF10BE1F902E6DBA770`. Only this validation record and the release notes changed after the build to include these results.
+
+### Installed Lyra regression
+
+Codex discovered all ten tools. After Rider finished background indexing of the Unreal Engine sources, all seven read-only scenarios and a follow-up inspection of `EndPlay` returned `ok` with empty query diagnostics. Every paged result fit on one page with zero skipped items.
+
+Lyra and Unreal Engine had both changed since the 0.3.25 run. In nine Lyra files, an added license comment shifted the reported locations down one line. An initial inspection at the previous position, `LyraExperienceManagerComponent.cpp:113:39`, returned `not_found` with `position_out_of_range` because line 113 was now blank. Retrying at `114:39`, the position returned by search, succeeded. The stale position accounted for the only unsuccessful call in nine requests.
+
+| Scenario | Observed result |
+| --- | --- |
+| Exact search and inspection | Two `IsExperienceLoaded` candidates. The component method had signature `bool() const`, one declaration and one definition. |
+| Direct references and file outline | 13 distinct references and 37 component header entries. All fields except line numbers matched 0.3.25, including reference contexts, outline order and nesting. |
+| Direct base types | `UGameStateComponent` and `ILoadingProcessInterface`. |
+| Upstream override and inspection | One direct `UActorComponent::EndPlay`. The summary matched inspection at the returned position, including the signature `void(EEndPlayReason::Type)`, the declaration count and the definition count. |
+| ShooterCore diagnostics | The same four warnings in `AimAssistTargetManagerComponent.cpp`. Unused includes appeared on lines 10 and 16, an unused local on line 172 and unreachable code on line 214. The warning threshold excluded 1,586 of 1,590 raw highlights. |
+
+Inspection located the declaration at `ActorComponent.h:953:26` and the definition at `ActorComponent.cpp:1671:23`. Both matched the current Engine source. The intermittent `EndPlay` summary discrepancy remains a known limitation despite agreement in this run.
+
+The main backend logged no plugin exception during the queries. A 1.071-second main-thread watchdog event named `RdDispatcher::FlushAll` between the diagnostics response and the final inspection. The log did not identify the plugin as its cause. At startup, the lightweight backend again reported two errors while constructing the plugin component because C++ services including `ICppUE4ModuleNamesProvider` were unavailable.
+
+## Previous compatibility release 0.3.25
 
 On 2026-12-08, validation used **Rider 2026.3.1 on Windows, build `RD-263.8311.205`**. Both compatibility bounds in the packaged descriptor require that build.
 
@@ -500,7 +534,7 @@ Plugin Verifier **1.410** reported **Compatible** against **`RD-262.10315.191`**
 
 ## Interpretation and limits
 
-- Version 0.3.25 targets Rider 2026.3.1 on Windows (`RD-263.8311.205`). The installed sample covers seven read-only scenarios and a follow-up inspection of the `EndPlay` summary. Other coverage applies to the Rider and plugin versions recorded with each run.
+- Version 0.3.26 targets Rider 2026.3.2 on Windows (`RD-263.9005.99`). The installed sample covers seven read-only scenarios and a follow-up inspection of the `EndPlay` summary. Other coverage applies to the Rider and plugin versions recorded with each run.
 - Measured times are observations from selected local queries, not benchmarks, service-level targets, or performance guarantees. Cold Rider computations may be slow; moving a query off the primary thread does not guarantee an entirely hitch-free IDE.
 - Semantic coverage follows Rider's loaded project model, index, PSI contexts, and ability to map physical files. Empty, partial, unsupported, or not-indexed results must be interpreted using the response diagnostics; no text-search fallback is used to simulate semantic success.
 - An available primary-file context does not guarantee that position-based queries can reach it. The external-source routing gap and EndPlay summary inconsistency described for 0.3.17 remain unresolved; a successful status alone is not proof that all metadata or result sets are complete.

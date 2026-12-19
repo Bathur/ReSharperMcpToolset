@@ -1,5 +1,15 @@
 # Release notes
 
+## 0.3.26
+
+Use **0.3.26** with **Rider 2026.3.2 on Windows, build `RD-263.9005.99`**. For Rider 2026.3.1 (`RD-263.8311.205`), use 0.3.25.
+
+This release updates both Rider compatibility bounds and pins the new SDK's `rider-model.jar` by size and SHA-256. Regenerating the protocol produced identical Kotlin and C# sources. The ten tools keep their existing contracts and implementation. Plugin Verifier 1.411 reported **Compatible**.
+
+An independent rebuild of the 55-file source snapshot reproduced the 405,498-byte plugin ZIP tested in Rider. All 27 scheduled tasks ran offline using existing dependency caches. All six isolated checks passed, including 57 SDK downloader cases.
+
+After indexing, the seven read-only Lyra checks and a follow-up inspection returned `ok` at the current source positions. Rider found 13 references to `ULyraExperienceManagerComponent::IsExperienceLoaded`, 37 entries in the component header and two direct base types. The diagnostics sample produced the same four warnings. The upstream `UActorComponent::EndPlay` summary matched direct inspection this time. Earlier runs showed intermittent differences, so use `resharper_cpp_inspect_symbol` at the returned location to confirm the signature and definition when needed. [Validation record](docs/VALIDATION.md)
+
 ## 0.3.25
 
 Use **0.3.25** with **Rider 2026.3.1 on Windows, build `RD-263.8311.205`**. Use 0.3.24 for Rider 2026.3.0.2 (`RD-263.7307.355`).

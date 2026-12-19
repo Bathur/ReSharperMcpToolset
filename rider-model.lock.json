@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "riderBuild": "263.8311.205",
-  "uri": "https://d2cico3c979uwg.cloudfront.net/com/jetbrains/intellij/rider/riderRD/2026.3.1/riderRD-2026.3.1.zip",
+  "riderBuild": "263.9005.99",
+  "uri": "https://d2cico3c979uwg.cloudfront.net/com/jetbrains/intellij/rider/riderRD/2026.3.2/riderRD-2026.3.2.zip",
   "entryName": "lib/rd/rider-model.jar",
-  "size": 3311771,
-  "sha256": "7176B7BECD43B7BED9AF39CC53F35A18EC98C2E8F9282C7D688770CB07B95756"
+  "size": 3318745,
+  "sha256": "E3E0DBB652B301D6C39283E24A3A4D5E6FFB0A2849BAD0F5844E47EA8FD7D94D"
 }
