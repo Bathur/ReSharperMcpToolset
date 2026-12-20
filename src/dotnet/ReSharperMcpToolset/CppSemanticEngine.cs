@@ -215,8 +215,23 @@ namespace Bathur.ReSharperMcpToolset
                 var resolution = ResolveTarget(request.FilePath, request.Line, request.Column);
                 requestLifetime.ThrowIfNotAlive();
                 stage = "build inspected symbols";
+                var coverage = new LocationCoverage(requestLifetime);
+                var diagnostics = new List<CppSemanticDiagnostic>(resolution.Diagnostics);
+                var flags = CppMethodFlags.Unknown;
+                if (resolution.Status == "ok")
+                {
+                    try
+                    {
+                        flags = CppMethodFlags.Read(resolution.Elements[0]);
+                    }
+                    catch (Exception ex) when (!(ex is OperationCanceledException))
+                    {
+                        diagnostics.Add(Diagnostic("unreadable_method_flags",
+                            "Rider could not read the selected member's virtual method attributes."));
+                    }
+                }
                 var inspected = resolution.Elements
-                    .Select(BuildInspectedSymbol)
+                    .Select(element => BuildInspectedSymbol(element, coverage, flags))
                     .OrderBy(item => NavigationPath(item.Summary), StringComparer.OrdinalIgnoreCase)
                     .ThenBy(item => NavigationLine(item.Summary))
                     .ThenBy(item => NavigationColumn(item.Summary))
@@ -224,27 +239,10 @@ namespace Bathur.ReSharperMcpToolset
                     .ThenBy(item => item.Summary.Signature, StringComparer.Ordinal)
                     .ToArray();
 
-                if (resolution.Status != "ok")
-                {
-                    return new InspectSymbolResponse(
-                        resolution.Status,
-                        inspected,
-                        SearchScope,
-                        resolution.Diagnostics.ToArray());
-                }
-
-                var skippedLocations = inspected.Sum(item =>
-                    item.Summary.DeclarationCount + item.Summary.DefinitionCount == 0 ? 1 : 0);
-                var diagnostics = new List<CppSemanticDiagnostic>(resolution.Diagnostics);
-                if (skippedLocations > 0)
-                {
-                    diagnostics.Add(Diagnostic(
-                        "unmapped_symbol",
-                        $"{skippedLocations} resolved symbol(s) have no navigable declaration or definition."));
-                }
-
+                requestLifetime.ThrowIfNotAlive();
+                coverage.Report(diagnostics, inspected.Select(item => item.Summary));
                 return new InspectSymbolResponse(
-                    skippedLocations > 0 ? "partial" : "ok",
+                    resolution.Status == "ok" && diagnostics.Count > 0 ? "partial" : resolution.Status,
                     inspected,
                     SearchScope,
                     diagnostics.ToArray());
@@ -325,6 +323,7 @@ namespace Bathur.ReSharperMcpToolset
                 requestLifetime.ThrowIfNotAlive();
 
                 stage = "format indexed symbols";
+                var coverage = new LocationCoverage(requestLifetime);
                 var mapped = new List<CppSymbolSummary>();
                 var unmappedCount = 0;
                 var unreadableCount = 0;
@@ -407,7 +406,7 @@ namespace Bathur.ReSharperMcpToolset
                             continue;
                         }
 
-                        var summary = BuildSymbolSummaryCore(element);
+                        var summary = BuildSymbolSummaryCore(element, coverage);
                         if (requestedKinds.Count > 0 && !requestedKinds.Contains(summary.Kind))
                         {
                             continue;
@@ -466,7 +465,8 @@ namespace Bathur.ReSharperMcpToolset
                 var skippedCount = unmappedCount + unreadableCount + unresolvedCount;
                 var complete = skippedCount == 0;
 
-                var status = !complete ? "partial" : ordered.Length == 0 ? "not_found" : "ok";
+                var incomplete = coverage.Report(diagnostics, pageItems);
+                var status = !complete || incomplete ? "partial" : ordered.Length == 0 ? "not_found" : "ok";
                 return new SearchSymbolsResponse(
                     status,
                     pageItems,
@@ -785,7 +785,10 @@ namespace Bathur.ReSharperMcpToolset
                 var resolution = ResolveTarget(request.FilePath, request.Line, request.Column);
                 if (resolution.Status != "ok")
                 {
-                    var targets = resolution.Elements.Select(BuildSymbolSummary).ToArray();
+                    var coverage = new LocationCoverage(requestLifetime);
+                    var targets = resolution.Elements.Select(element => BuildSymbolSummary(element, coverage)).ToArray();
+                    var diagnostics = new List<CppSemanticDiagnostic>(resolution.Diagnostics);
+                    coverage.Report(diagnostics, targets);
                     return new FindReferencesExecution(
                         new FindReferencesResponse(
                             resolution.Status,
@@ -793,7 +796,7 @@ namespace Bathur.ReSharperMcpToolset
                             Array.Empty<CppReferenceResult>(),
                             EmptyPage(request.Offset),
                             SearchScope,
-                            resolution.Diagnostics.ToArray()));
+                            diagnostics.ToArray()));
                 }
 
                 requestLifetime.ThrowIfNotAlive();
@@ -899,18 +902,20 @@ namespace Bathur.ReSharperMcpToolset
                     .Select(pointer => pointer.FindDeclaredElement())
                     .OfType<ICppDeclaredElement>()
                     .ToArray();
-                var targets = restoredTargets.Select(BuildSymbolSummary).ToArray();
+                var coverage = new LocationCoverage(requestLifetime);
+                var targets = restoredTargets.Select(element => BuildSymbolSummary(element, coverage)).ToArray();
                 var lostTargetCount = execution.TargetPointers.Length - restoredTargets.Length;
 
                 stage = "map reference results";
                 var unmappedCount = 0;
                 var unrealAssetResultCount = 0;
                 var otherUnsupportedResultCount = 0;
-                var seenLocations = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                var mappedResults = new List<CppReferenceResult>(findResults.Count);
+                var classifyUsage = restoredTargets.Length == 1 && CppReferenceHit.SupportsUsage(restoredTargets[0]);
+                var mappedResults = new Dictionary<string, CppReferenceHit>(StringComparer.OrdinalIgnoreCase);
                 foreach (var findResult in findResults)
                 {
                     requestLifetime.ThrowIfNotAlive();
+                    QualifiedReference expression = null;
                     IDocument resultDocument = null;
                     VirtualFileSystemPath resultPath = null;
                     DocumentCoords? mappedCoords = null;
@@ -923,6 +928,9 @@ namespace Bathur.ReSharperMcpToolset
                             unmappedCount++;
                             continue;
                         }
+
+                        if (classifyUsage)
+                            expression = CppReferenceHit.SelectExpression(reference, node);
 
                         var range = reference.GetDocumentRange();
                         if (range.IsValid() && range.IsNormalized && range.Document != null)
@@ -1009,28 +1017,24 @@ namespace Bathur.ReSharperMcpToolset
                         (int)coords.Line + 1,
                         (int)coords.Column + 1);
                     var locationKey = LocationKey(location);
-                    if (!seenLocations.Add(locationKey))
+                    if (mappedResults.TryGetValue(locationKey, out var existing))
                     {
+                        existing.MergeOccurrence(expression);
                         continue;
                     }
 
-                    var context = resultDocument.GetLineText(coords.Line).Trim();
-                    if (context.Length > 500)
-                    {
-                        context = context.Substring(0, 500) + "…";
-                    }
-
-                    mappedResults.Add(new CppReferenceResult(location, context, "unknown"));
+                    mappedResults.Add(locationKey, new CppReferenceHit(location, resultDocument, expression));
                 }
 
-                var ordered = mappedResults
-                    .OrderBy(result => result.Location.FilePath, StringComparer.OrdinalIgnoreCase)
-                    .ThenBy(result => result.Location.Line)
-                    .ThenBy(result => result.Location.Column)
-                    .ToArray();
-                var pageItems = ordered.Skip(request.Offset).Take(request.MaxResults).ToArray();
-                var hasMore = request.Offset + pageItems.Length < ordered.Length;
+                stage = "format reference page";
+                var pageItems = CppReferenceHit.RenderPage(
+                    mappedResults.Values, requestLifetime, request.Offset, request.MaxResults, out var incompleteUsage);
+                var hasMore = request.Offset + pageItems.Length < mappedResults.Count;
                 var diagnostics = new List<CppSemanticDiagnostic>(execution.Diagnostics);
+                var incomplete = coverage.Report(diagnostics, targets);
+                if (incompleteUsage)
+                    diagnostics.Add(Diagnostic("unreadable_reference_usage",
+                        "Some reference access kinds could not be read and are marked unknown."));
                 var unsupportedResultCount = unrealAssetResultCount + otherUnsupportedResultCount;
                 var skippedCount = unmappedCount + unsupportedResultCount;
                 if (lostTargetCount > 0)
@@ -1057,19 +1061,19 @@ namespace Bathur.ReSharperMcpToolset
                 _logger.Info(
                     "ReSharper MCP references #{0}: mapped {1} result(s), unmapped {2}, unsupported {3}, target pointers lost {4}.",
                     execution.OperationId,
-                    ordered.Length,
+                    mappedResults.Count,
                     unmappedCount,
                     unsupportedResultCount,
                     lostTargetCount);
 
                 return new FindReferencesResponse(
-                    skippedCount > 0 || lostTargetCount > 0 ? "partial" : "ok",
+                    skippedCount > 0 || lostTargetCount > 0 || incomplete || incompleteUsage ? "partial" : "ok",
                     targets,
                     pageItems,
                     new CppPageInfo(
                         request.Offset,
                         pageItems.Length,
-                        ordered.Length,
+                        mappedResults.Count,
                         skippedCount == 0 && lostTargetCount == 0,
                         hasMore,
                         hasMore ? request.Offset + pageItems.Length : -1,
@@ -1139,7 +1143,8 @@ namespace Bathur.ReSharperMcpToolset
                 stage = "resolve target";
                 var resolution = ResolveTarget(request.FilePath, request.Line, request.Column);
                 requestLifetime.ThrowIfNotAlive();
-                var targets = resolution.Elements.Select(BuildSymbolSummary).ToArray();
+                var coverage = new LocationCoverage(requestLifetime);
+                var targets = resolution.Elements.Select(element => BuildSymbolSummary(element, coverage)).ToArray();
                 requestLifetime.ThrowIfNotAlive();
                 if (resolution.Status != "ok")
                 {
@@ -1183,7 +1188,7 @@ namespace Bathur.ReSharperMcpToolset
                 foreach (var baseElement in baseElements)
                 {
                     requestLifetime.ThrowIfNotAlive();
-                    var summary = BuildSymbolSummary(baseElement);
+                    var summary = BuildSymbolSummary(baseElement, coverage);
                     if (!summary.HasNavigation)
                     {
                         skippedCount++;
@@ -1210,6 +1215,7 @@ namespace Bathur.ReSharperMcpToolset
                 var pageItems = ordered.Skip(request.Offset).Take(request.MaxResults).ToArray();
                 var hasMore = request.Offset + pageItems.Length < ordered.Length;
                 var diagnostics = new List<CppSemanticDiagnostic>(resolution.Diagnostics);
+                var incomplete = coverage.Report(diagnostics, targets.Concat(pageItems.Select(item => item.Symbol)));
                 if (unavailableOccurrences > 0)
                 {
                     diagnostics.Add(Diagnostic(
@@ -1226,7 +1232,7 @@ namespace Bathur.ReSharperMcpToolset
 
                 var totalSkippedCount = skippedCount + unavailableOccurrences;
                 return new BaseTypesResponse(
-                    totalSkippedCount > 0 ? "partial" : "ok",
+                    totalSkippedCount > 0 || incomplete ? "partial" : "ok",
                     targets,
                     pageItems,
                     new CppPageInfo(
@@ -1271,7 +1277,8 @@ namespace Bathur.ReSharperMcpToolset
                 stage = "resolve target";
                 var resolution = ResolveTarget(request.FilePath, request.Line, request.Column);
                 requestLifetime.ThrowIfNotAlive();
-                var targets = resolution.Elements.Select(BuildSymbolSummary).ToArray();
+                var coverage = new LocationCoverage(requestLifetime);
+                var targets = resolution.Elements.Select(element => BuildSymbolSummary(element, coverage)).ToArray();
                 requestLifetime.ThrowIfNotAlive();
                 if (resolution.Status != "ok")
                 {
@@ -1315,7 +1322,7 @@ namespace Bathur.ReSharperMcpToolset
                 foreach (var directElement in directElements)
                 {
                     requestLifetime.ThrowIfNotAlive();
-                    directKeys.Add(SemanticIdentityKey(BuildSymbolSummary(directElement)));
+                    directKeys.Add(SemanticIdentityKey(BuildSymbolSummary(directElement, coverage)));
                 }
 
                 stage = "find all derived types";
@@ -1335,7 +1342,7 @@ namespace Bathur.ReSharperMcpToolset
                 foreach (var derivedElement in recursiveElements)
                 {
                     requestLifetime.ThrowIfNotAlive();
-                    var summary = BuildSymbolSummary(derivedElement);
+                    var summary = BuildSymbolSummary(derivedElement, coverage);
                     if (!summary.HasNavigation)
                     {
                         skippedCount++;
@@ -1359,6 +1366,7 @@ namespace Bathur.ReSharperMcpToolset
                 var pageItems = ordered.Skip(request.Offset).Take(request.MaxResults).ToArray();
                 var hasMore = request.Offset + pageItems.Length < ordered.Length;
                 var diagnostics = new List<CppSemanticDiagnostic>(resolution.Diagnostics);
+                var incomplete = coverage.Report(diagnostics, targets.Concat(pageItems.Select(item => item.Symbol)));
                 if (unavailableDirectOccurrences > 0)
                 {
                     diagnostics.Add(Diagnostic(
@@ -1382,7 +1390,7 @@ namespace Bathur.ReSharperMcpToolset
 
                 var totalSkippedCount = skippedCount + unavailableRecursiveOccurrences;
                 return new RelatedSymbolsResponse(
-                    totalSkippedCount > 0 || unavailableDirectOccurrences > 0 ? "partial" : "ok",
+                    totalSkippedCount > 0 || unavailableDirectOccurrences > 0 || incomplete ? "partial" : "ok",
                     targets,
                     pageItems,
                     new CppPageInfo(
@@ -1429,7 +1437,8 @@ namespace Bathur.ReSharperMcpToolset
                 stage = "resolve target";
                 var resolution = ResolveTarget(request.FilePath, request.Line, request.Column);
                 requestLifetime.ThrowIfNotAlive();
-                var targets = resolution.Elements.Select(BuildSymbolSummary).ToArray();
+                var coverage = new LocationCoverage(requestLifetime);
+                var targets = resolution.Elements.Select(element => BuildSymbolSummary(element, coverage)).ToArray();
                 requestLifetime.ThrowIfNotAlive();
                 if (resolution.Status != "ok")
                 {
@@ -1507,7 +1516,7 @@ namespace Bathur.ReSharperMcpToolset
                 foreach (var baseElement in baseElements)
                 {
                     requestLifetime.ThrowIfNotAlive();
-                    var summary = BuildSymbolSummary(baseElement);
+                    var summary = BuildSymbolSummary(baseElement, coverage);
                     if (!summary.HasNavigation)
                     {
                         skippedCount++;
@@ -1529,6 +1538,7 @@ namespace Bathur.ReSharperMcpToolset
                 var pageItems = ordered.Skip(request.Offset).Take(request.MaxResults).ToArray();
                 var hasMore = request.Offset + pageItems.Length < ordered.Length;
                 var diagnostics = new List<CppSemanticDiagnostic>(resolution.Diagnostics);
+                var incomplete = coverage.Report(diagnostics, targets.Concat(pageItems.Select(item => item.Symbol)));
                 if (!hierarchyComplete)
                 {
                     diagnostics.Add(Diagnostic(
@@ -1552,7 +1562,7 @@ namespace Bathur.ReSharperMcpToolset
 
                 var totalSkippedCount = skippedCount + unavailableOccurrences;
                 return new RelatedSymbolsResponse(
-                    totalSkippedCount > 0 || !hierarchyComplete ? "partial" : "ok",
+                    totalSkippedCount > 0 || !hierarchyComplete || incomplete ? "partial" : "ok",
                     targets,
                     pageItems,
                     new CppPageInfo(
@@ -1599,7 +1609,8 @@ namespace Bathur.ReSharperMcpToolset
                 stage = "resolve target";
                 var resolution = ResolveTarget(request.FilePath, request.Line, request.Column);
                 requestLifetime.ThrowIfNotAlive();
-                var targets = resolution.Elements.Select(BuildSymbolSummary).ToArray();
+                var coverage = new LocationCoverage(requestLifetime);
+                var targets = resolution.Elements.Select(element => BuildSymbolSummary(element, coverage)).ToArray();
                 requestLifetime.ThrowIfNotAlive();
                 if (resolution.Status != "ok")
                 {
@@ -1659,7 +1670,7 @@ namespace Bathur.ReSharperMcpToolset
                 foreach (var directElement in directElements)
                 {
                     requestLifetime.ThrowIfNotAlive();
-                    directKeys.Add(SemanticIdentityKey(BuildSymbolSummary(directElement)));
+                    directKeys.Add(SemanticIdentityKey(BuildSymbolSummary(directElement, coverage)));
                 }
 
                 stage = "find all overriding members";
@@ -1679,7 +1690,7 @@ namespace Bathur.ReSharperMcpToolset
                 foreach (var overridingElement in recursiveElements)
                 {
                     requestLifetime.ThrowIfNotAlive();
-                    var summary = BuildSymbolSummary(overridingElement);
+                    var summary = BuildSymbolSummary(overridingElement, coverage);
                     if (!summary.HasNavigation)
                     {
                         skippedCount++;
@@ -1703,6 +1714,7 @@ namespace Bathur.ReSharperMcpToolset
                 var pageItems = ordered.Skip(request.Offset).Take(request.MaxResults).ToArray();
                 var hasMore = request.Offset + pageItems.Length < ordered.Length;
                 var diagnostics = new List<CppSemanticDiagnostic>(resolution.Diagnostics);
+                var incomplete = coverage.Report(diagnostics, targets.Concat(pageItems.Select(item => item.Symbol)));
                 if (unavailableDirectOccurrences > 0)
                 {
                     diagnostics.Add(Diagnostic(
@@ -1726,7 +1738,7 @@ namespace Bathur.ReSharperMcpToolset
 
                 var totalSkippedCount = skippedCount + unavailableRecursiveOccurrences;
                 return new RelatedSymbolsResponse(
-                    totalSkippedCount > 0 || unavailableDirectOccurrences > 0 ? "partial" : "ok",
+                    totalSkippedCount > 0 || unavailableDirectOccurrences > 0 || incomplete ? "partial" : "ok",
                     targets,
                     pageItems,
                     new CppPageInfo(
@@ -1921,36 +1933,45 @@ namespace Bathur.ReSharperMcpToolset
             return new CppLinkageEntityDeclaredElement(_psiServices, linkageEntities[0]);
         }
 
-        private CppInspectedSymbol BuildInspectedSymbol(ICppDeclaredElement element)
+        private CppInspectedSymbol BuildInspectedSymbol(
+            ICppDeclaredElement element, LocationCoverage coverage, CppMethodFlags flags)
         {
+            coverage.Lifetime.ThrowIfNotAlive();
             var canonicalElement = CanonicalizeDeclaredElement(element);
-            var summary = BuildSymbolSummaryCore(canonicalElement);
-            var locations = GetSymbolLocations(canonicalElement);
+            var locations = GetSymbolLocations(canonicalElement, coverage.Lifetime);
+            var summary = BuildSymbolSummaryCore(canonicalElement, coverage, locations);
             return new CppInspectedSymbol(
                 summary,
                 locations.Declarations,
                 locations.Definitions,
                 GetAccessibility(canonicalElement),
-                "unknown",
-                "unknown",
-                "unknown");
+                flags.IsVirtual,
+                flags.IsPureVirtual,
+                flags.IsFinal);
         }
 
-        private CppSymbolSummary BuildSymbolSummary(ICppDeclaredElement element)
+        private CppSymbolSummary BuildSymbolSummary(ICppDeclaredElement element, LocationCoverage coverage)
         {
-            return BuildSymbolSummaryCore(CanonicalizeDeclaredElement(element));
+            coverage.Lifetime.ThrowIfNotAlive();
+            return BuildSymbolSummaryCore(CanonicalizeDeclaredElement(element), coverage);
         }
 
-        private CppSymbolSummary BuildSymbolSummaryCore(ICppDeclaredElement element)
+        private CppSymbolSummary BuildSymbolSummaryCore(
+            ICppDeclaredElement element, LocationCoverage coverage, SymbolLocations locations = null)
         {
-            var locations = GetSymbolLocations(element);
-            var navigation = locations.Definitions.FirstOrDefault(CanResolveNavigation)
-                             ?? locations.Declarations.FirstOrDefault(CanResolveNavigation)
+            locations = locations ?? GetSymbolLocations(element, coverage.Lifetime);
+            bool CanNavigate(CppSourcePosition position)
+            {
+                coverage.Lifetime.ThrowIfNotAlive();
+                return CanResolveNavigation(position);
+            }
+            var navigation = locations.Definitions.FirstOrDefault(CanNavigate)
+                             ?? locations.Declarations.FirstOrDefault(CanNavigate)
                              ?? locations.Definitions.FirstOrDefault()
                              ?? locations.Declarations.FirstOrDefault()
                              ?? EmptyPosition();
             var containingType = GetContainingType(element);
-            return new CppSymbolSummary(
+            var summary = new CppSymbolSummary(
                 element.ShortName ?? string.Empty,
                 GetQualifiedName(element),
                 NormalizeKind(element, containingType),
@@ -1961,19 +1982,28 @@ namespace Bathur.ReSharperMcpToolset
                 navigation.FilePath.Length > 0,
                 locations.Declarations.Length,
                 locations.Definitions.Length);
+            coverage.Observe(summary, locations.MissingPhysicalLocation);
+            return summary;
         }
 
-        private SymbolLocations GetSymbolLocations(ICppDeclaredElement element)
+        private SymbolLocations GetSymbolLocations(ICppDeclaredElement element, Lifetime lifetime)
         {
             var declarations = new List<CppSourcePosition>();
             var definitions = new List<CppSourcePosition>();
             var seenDeclarations = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var seenDefinitions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var missingPhysicalLocation = false;
             foreach (var symbol in element.GetSymbols().Where(symbol => symbol != null))
             {
+                lifetime.ThrowIfNotAlive();
+                var file = symbol.ContainingFile;
+                // In this SDK IsLibraryFile matches only Rider's embedded standard.c/.cpp
+                // and UE header stubs. Real library and Engine paths remain in scope.
+                if (!file.IsValid() || file.IsLibraryFile()) continue;
                 CppSourcePosition position;
                 if (!TryMapSymbol(symbol, out position))
                 {
+                    missingPhysicalLocation = true;
                     continue;
                 }
 
@@ -1989,7 +2019,8 @@ namespace Bathur.ReSharperMcpToolset
 
             return new SymbolLocations(
                 OrderPositions(declarations),
-                OrderPositions(definitions));
+                OrderPositions(definitions),
+                missingPhysicalLocation);
         }
 
         private bool TryMapSymbol(ICppSymbol symbol, out CppSourcePosition position)
@@ -2018,9 +2049,10 @@ namespace Bathur.ReSharperMcpToolset
                 return true;
             }
 
-            var document = containingFile.TryGetDocument(_solution);
             var textOffset = symbol.LocateTextOffset();
-            if (document == null || textOffset < 0 || textOffset > document.GetTextLength())
+            if (textOffset < 0) return false;
+            var document = containingFile.TryGetDocument(_solution);
+            if (document == null || textOffset > document.GetTextLength())
             {
                 return false;
             }
@@ -2043,6 +2075,10 @@ namespace Bathur.ReSharperMcpToolset
             try
             {
                 return ResolveTarget(position.FilePath, position.Line, position.Column).Status == "ok";
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
             }
             catch
             {
@@ -2344,7 +2380,8 @@ namespace Bathur.ReSharperMcpToolset
 
         private static CppPageInfo EmptyPage(int offset)
         {
-            return new CppPageInfo(offset, 0, 0, true, false, -1, 0);
+            // Only used when the query could not run. A completed empty query reports its own zero.
+            return new CppPageInfo(offset, 0, 0, false, false, -1, 0);
         }
 
         private static CppSemanticDiagnostic Diagnostic(string code, string message)
@@ -2482,16 +2519,57 @@ namespace Bathur.ReSharperMcpToolset
             }
         }
 
+        // Local to one read attempt. Report only retained summaries, excluding filtered candidates
+        // and results on other pages. Missing metadata does not change the number of matched items.
+        private sealed class LocationCoverage
+        {
+            private HashSet<CppSymbolSummary> _incomplete;
+
+            public LocationCoverage(Lifetime lifetime) { Lifetime = lifetime; }
+            public Lifetime Lifetime { get; }
+
+            public void Observe(CppSymbolSummary summary, bool missingPhysicalLocation)
+            {
+                if (summary.HasNavigation && !missingPhysicalLocation) return;
+                if (_incomplete == null) _incomplete = new HashSet<CppSymbolSummary>(new SummaryReferenceComparer());
+                _incomplete.Add(summary);
+            }
+
+            public bool Report(List<CppSemanticDiagnostic> diagnostics, IEnumerable<CppSymbolSummary> returned)
+            {
+                Lifetime.ThrowIfNotAlive();
+                if (_incomplete == null) return false;
+                var missing = returned.Where(_incomplete.Contains).ToArray();
+                if (missing.Length == 0) return false;
+                if (missing.All(summary => !summary.HasNavigation))
+                    diagnostics.Add(Diagnostic("unmapped_symbol",
+                        $"{missing.Length} resolved symbol(s) have no navigable declaration or definition."));
+                else
+                    diagnostics.Add(Diagnostic("incomplete_symbol_locations",
+                        "Some declarations or definitions could not be mapped. Counts include only mapped locations."));
+                return true;
+            }
+
+            // RD equality compares presentation fields. Two separate candidates may display identically.
+            private sealed class SummaryReferenceComparer : IEqualityComparer<CppSymbolSummary>
+            {
+                public bool Equals(CppSymbolSummary x, CppSymbolSummary y) => ReferenceEquals(x, y);
+                public int GetHashCode(CppSymbolSummary value) => System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(value);
+            }
+        }
+
         private sealed class SymbolLocations
         {
-            public SymbolLocations(CppSourcePosition[] declarations, CppSourcePosition[] definitions)
+            public SymbolLocations(CppSourcePosition[] declarations, CppSourcePosition[] definitions, bool missingPhysicalLocation)
             {
                 Declarations = declarations;
                 Definitions = definitions;
+                MissingPhysicalLocation = missingPhysicalLocation;
             }
 
             public CppSourcePosition[] Declarations { get; }
             public CppSourcePosition[] Definitions { get; }
+            public bool MissingPhysicalLocation { get; }
         }
     }
 }

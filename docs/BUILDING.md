@@ -61,7 +61,9 @@ RiderHome=D:/Path/To/JetBrains Rider
 
 `build.ps1` passes this value to Gradle, the Java toolchain, and MSBuild. Use that entry point for every Gradle build, generation, verification, and sandbox task.
 
-The script sets `JAVA_HOME`, `GRADLE_USER_HOME`, `DOTNET_CLI_HOME`, and the NuGet cache paths for its process. By default, build outputs, extracted SDK input, Gradle/NuGet caches, and the Rider sandbox stay under the source root. These local working files should not be committed or included in source archives. No global Gradle or JDK installation is required. The build script does not change the system PATH or persistent environment variables.
+The script sets `JAVA_HOME`, `GRADLE_USER_HOME`, `DOTNET_CLI_HOME`, and the NuGet cache paths for its process. It sets `DOTNET_ADD_GLOBAL_TOOLS_TO_PATH` and `DOTNET_GENERATE_ASPNET_CERTIFICATE` to `false` before starting Gradle. This prevents the .NET SDK from adding the local tools directory to the user's PATH or generating an ASP.NET development certificate when it initializes a fresh CLI home.
+
+By default, build outputs, extracted SDK input, Gradle/NuGet caches, and the Rider sandbox stay under the source root. These local working files should not be committed or included in source archives. No global Gradle or JDK installation is required.
 
 The optional `-CacheRoot` parameter reuses the `.gradle-user-home` and `.nuget` directories under an existing absolute directory. Omit it to use the source root. For example, point this command at a directory containing caches you already use:
 
@@ -153,7 +155,7 @@ Consumer-diagnostic regression checks also run without launching Rider:
 pwsh -NoProfile -File .\build.ps1 consumerDiagnosticsTest
 ```
 
-This task rebuilds the backend and checks concise omission messages, symbol-kind and hierarchy-result classification, relationship uncertainty, qualifier-group child traversal, and direct virtual-base selection against isolated objects from the locked SDK. The virtual-base cases use precomputed in-memory relationships; they do not test C++ parsing or inheritance construction. It uses no additional test framework and does not replace validation in a loaded C++ project.
+This task rebuilds the backend and uses isolated objects from the locked SDK. It checks host zone requirements, unavailable totals, diagnostic ordering, source-location omissions, symbol kinds, outline traversal, relationship uncertainty, virtual slots and method attributes. It also checks access-kind translation, long-line clipping and document reads per page. Precomputed relationships and test doubles cannot validate live parsing, inheritance construction or expression analysis. Verify those in a loaded C++ project.
 
 Timeout and registration-safety checks also run without launching Rider:
 
@@ -161,7 +163,7 @@ Timeout and registration-safety checks also run without launching Rider:
 pwsh -NoProfile -File .\build.ps1 ownTimeoutTest registrationSafetyTest
 ```
 
-These JVM harnesses call the production helpers. They cover timeout ownership and cancellation, real-path containment, registration failure stages, and retry guidance. Registration fixtures stay under `build/registration-safety-tests`; directory junctions created on Windows are removed individually after each case. These checks do not invoke Rider's Add Existing Item action or simulate a live RD disconnection.
+These JVM harnesses call the production helpers. They cover timeout ownership and cancellation, real-path containment, registration failure stages, retry guidance and fresh readiness checks after registration. Registration fixtures stay under `build/registration-safety-tests`. Windows directory junctions are removed individually after each case. These checks do not invoke Rider's Add Existing Item action or simulate a live RD disconnection.
 
 Exact-name search checks use the same backend build and locked SDK:
 

@@ -19,8 +19,36 @@ fun main(args: Array<String>) {
     val root = Path.of(args.single()).toAbsolutePath().normalize().resolve(UUID.randomUUID().toString())
     Files.createDirectories(root)
     registrationPathTests(root)
-    runBlocking { registrationFailureTests() }
+    runBlocking {
+        registrationReadinessTests()
+        registrationFailureTests()
+    }
     println("Registration path and failure recovery checks passed. Evidence: $root")
+}
+
+private suspend fun registrationReadinessTests() {
+    val shared = CppFileSemanticStateResponse("ok", "shared.h", true, true, true, "C++", emptyArray())
+    val before = RegistrationSnapshot(false, shared)
+    check(before.primaryCppPsiAvailable && !before.semanticReady)
+
+    // itemId confirms the item, even if the deadline expires before a post-write PSI response.
+    val afterTimeout = awaitRegistrationSnapshot(before, { null }, { true }, { error("Past deadline") })
+    check(afterTimeout.projectItemRegistered && !afterTimeout.semanticReady)
+    check(!afterTimeout.cppPsiSourceRegistered && !afterTimeout.primaryCppPsiAvailable && !afterTimeout.providesCodeModel)
+    check(!RegistrationSnapshot(true, shared.copy(cppPsiSourceRegistered = false)).semanticReady)
+    check(!RegistrationSnapshot(true, shared.copy(primaryCppPsiAvailable = false)).semanticReady)
+    check(!RegistrationSnapshot(true, shared.copy(providesCodeModel = false)).semanticReady)
+    check(RegistrationSnapshot(true, shared).semanticReady)
+    val loading = shared.copy(primaryCppPsiAvailable = false)
+    val idempotent = RegistrationSnapshot(true, loading)
+    check(awaitRegistrationSnapshot(idempotent, { null }, { true }, { null }).observation == loading)
+    var attempts = 0
+    val ready = awaitRegistrationSnapshot(null, { if (++attempts == 1) loading else shared }, { true }, { 1L })
+    check(ready.semanticReady && attempts == 2)
+    attempts = 0
+    val pending = awaitRegistrationSnapshot(null, { if (++attempts == 1) loading else null }, { true }, { 1L })
+    check(!pending.semanticReady && pending.observation == loading && attempts == 2)
+    check(!awaitRegistrationSnapshot(null, { shared }, { false }, { null }).semanticReady)
 }
 
 private fun registrationPathTests(root: Path) {

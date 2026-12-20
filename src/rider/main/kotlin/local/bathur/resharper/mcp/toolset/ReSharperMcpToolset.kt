@@ -25,7 +25,7 @@ class ReSharperMcpToolset : McpToolset {
     @McpDescription(
         """
         Resolves the C++ semantic target at a 1-based physical source position. The target identifier may be a declaration, definition, or Rider-resolvable reference/use; at calls, member accesses, and type uses, place the column on the callee, member, or type identifier.
-        Returns semantic identity, kind, signature, containing type/module, declarations, and definitions. A resolved overloaded call returns the concrete overload selected by Rider; ambiguous positions return candidates without choosing.
+        Returns identity, kind, signature, containing type/module, mapped declarations and definitions. Method flags are strings (true/false/unknown). A resolved call identifies Rider's chosen overload. Ambiguous positions return candidates.
         Prefer navigation returned by resharper_cpp_search_symbols, resharper_cpp_list_symbols_in_file, or a hierarchy tool. This is identity lookup, not usages or hierarchy, and never falls back to text search.
         """
     )
@@ -66,7 +66,7 @@ class ReSharperMcpToolset : McpToolset {
         """
         Searches Rider's exact, case-sensitive C++ index by short or qualified name across the solution and Rider-known Engine/libraries.
         It is not fuzzy; use file/text/regex discovery when spelling is unknown. Short names may return overload or scope candidates, so confirm qualified_name/signature and pass navigation to resharper_cpp_inspect_symbol, resharper_cpp_find_references, or the appropriate hierarchy tool.
-        Filter with normalized kinds. Continue stateless pagination with next_offset.
+        A leading :: is optional, so ::Name still searches all scopes. Filter with normalized kinds. Continue stateless pagination with next_offset.
         """
     )
     suspend fun resharper_cpp_search_symbols(
@@ -114,7 +114,7 @@ class ReSharperMcpToolset : McpToolset {
         """
         Lists source-ordered physical C++ declaration/definition occurrences in one indexed file; use it when the file is known but the name or position is not.
         Results are outline occurrences, not canonical symbols, and preserve hierarchy across pages. Locals, parameters, preprocessor/include/macro-synthetic declarations are excluded.
-        Pass a location to resharper_cpp_inspect_symbol for canonical identity and all declarations/definitions; partial means some occurrences were skipped.
+        Pass a location to resharper_cpp_inspect_symbol for canonical identity and mapped declarations/definitions. A partial outline may omit occurrences.
         """
     )
     suspend fun resharper_cpp_list_symbols_in_file(
@@ -486,8 +486,8 @@ class ReSharperMcpToolset : McpToolset {
     @McpDescription(
         """
         Finds semantic usages of an exact C++ declared element at a 1-based source position.
-        Direct means exact symbol identity, not a call-graph hop; results are not callers/callees and do not merge base/overriding members. Ambiguous positions do not query, and text search is never a fallback. usage_kind may be unknown.
-        Timeout cancels the whole query without returning incomplete references; raise timeout_ms for intentional large searches. Continue stateless pagination with next_offset; partial means mapping was incomplete.
+        Usages cover this symbol only, excluding related overrides. For supported variable and field expressions usage_kind is Rider's static read, write or read_write classification. Other uses are unknown. Do not infer callers or runtime writes.
+        Ambiguous positions do not query. Timeout cancels the whole search. Continue stateless pagination with next_offset. For partial results, check diagnostics for omitted references or incomplete metadata.
         """
     )
     suspend fun resharper_cpp_find_references(

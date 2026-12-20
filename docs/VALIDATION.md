@@ -4,7 +4,40 @@ This record describes observed development results for a ReSharper C++ plugin de
 
 The observations below identify the Rider and plugin revisions tested; coverage is limited to the listed environments and scenarios.
 
-## Current release 0.3.26
+## Current release 0.4.1
+
+### Build and isolated checks
+
+The Windows target is **Rider 2026.3.2, build `RD-263.9005.99`**. The toolchain, SDK model lock and generated Kotlin and C# protocol sources are unchanged from 0.3.26. The new package still exposes ten tools. The version, host bounds and five license and notice files were checked in the 410,093-byte plugin ZIP. Plugin Verifier 1.411 reported **Compatible** for this Rider build.
+
+The build ran the five isolated plugin checks. Cases included a physical symbol with no coordinates, an SDK placeholder with no physical source, two different candidates with identical summaries, conflicting diagnostics at one span, complete and incomplete method models, and registration with no fresh PSI observation. The logged parent candidates test checked that only the count survived.
+
+The reference test requested the middle result of three out-of-order hits. It observed one line read, verified that the snippet included a match at column 801 and checked that an empty page did not read another line. This check measures the page formatting step. It does not measure Finder latency. The isolated SDK objects do not establish live C++ expression or inheritance behavior.
+
+The SDK's ordinary qualified-reference implementation also implements an interface for testing whether a reference is subordinate. An isolated check passes an actual pair of Rider reference and owner objects through the selector. The live query then determines the access kind for the selected expressions.
+
+### Installed Lyra regression
+
+On 2026-12-19, Rider's main backend loaded assembly 0.4.1.0. The installed DLL and JAR matched their ZIP entries by SHA-256. After Engine indexing finished, the existing Codex session exercised all ten tools in 38 calls. The repeatable suite accounted for 30 calls and passed all 64 assertions. Additional checks covered the first field lookup, six more reference queries and an already registered header.
+
+| Check | Observed in this run |
+| --- | --- |
+| Existing results | Two `IsExperienceLoaded` candidates, 13 distinct references, 37 header entries, two direct base types and the same four ShooterCore warnings as 0.3.26. Of the eight baseline responses, only the method flags in two inspections changed. |
+| Method attributes | The component's `IsExperienceLoaded` was nonvirtual, `EndPlay` virtual, `ILyraAbilitySourceInterface::GetDistanceAttenuation` pure virtual and `ULyraEquipmentInstance::GetWorld` final. `ULyraHotfixManager::Init` reported virtual without repeating the keyword. |
+| Identity and relationships | Declaration, definition and use resolved to the same component method. The ranged weapon implementation led back to its interface. The direct `EndPlay` summary agreed with inspection in this run. The historical discrepancy remains a known limitation. |
+| Access and paging | Assignment, comparison, decrement and equality on `NumGameFeaturePluginsLoading` returned `write`, `read`, `read_write`, `read`. Two pages of two reproduced the complete list. The six additional queries returned 28 references, including four `unknown` entries inside `check` macros. |
+| Negative cases and recovery | A completed no-match search reported a zero total. The two unsupported requests omitted totals. A 1,000 ms overriding-member query timed out as intended. The following inspection succeeded in about 32 ms. The local failure log contained exactly these four events. |
+| Registration | The existing header returned `already_registered`, `action_performed: "none"` and `semantic_ready: true`. No new item was added. A real post-write timeout or RD disconnect was not induced. |
+
+The lightweight backend discovered the plugin without the previous missing-service errors. There were no plugin exceptions in the call window. The first reference query triggered a 1.506-second main-thread watchdog event during preparation, before page formatting. Five other events named generic host tasks and lasted up to 2.145 seconds. These observations do not establish a speedup or the absence of IDE stalls. The project file checks and the 31 pre-existing Lyra working-tree entries were unchanged.
+
+### Rebuilding 0.4.1 from public source
+
+A separate first-use check started with no `.dotnet-home` directory. The exported `build.ps1` initialized .NET SDK 10.0.401, regenerated the protocol, restored dependencies and compiled the backend offline. The raw user PATH and its registry value type, the machine PATH and the current user's personal certificate list were unchanged. The DLL matched the one tested in Rider.
+
+The 57-file snapshot ran all 27 tasks offline using its own build entry point, the locked model and existing dependency caches. All six isolated checks passed, including 57 downloader cases on loopback. Plugin Verifier 1.411 reported **Compatible**. The rebuilt ZIP matched the installed candidate byte for byte. Its SHA-256 is `E17B7293AD916DD0D3F94EB694087C3E2EA8C8BFF0A1D2E2B8C69016FDB36C8E`. The build preserved all 57 inputs, including both regenerated protocol sources.
+
+## Previous compatibility release 0.3.26
 
 On 2026-12-19, validation used **Rider 2026.3.2 on Windows, build `RD-263.9005.99`**. The build and both compatibility bounds in the packaged descriptor require this exact Rider build.
 

@@ -4,7 +4,7 @@
 
 ReSharper MCP Toolset brings ReSharper C++ semantic capabilities to AI assistants through JetBrains Rider's built-in MCP server. Designed around Unreal Engine C++ development workflows, it lets an assistant inspect symbols, trace references, explore inheritance and overrides, read declaration outlines, and query C++ diagnostics in the context of your loaded project.
 
-Version **0.3.26** targets **Rider 2026.3.2 on Windows**. The ten tools keep their existing inputs and outputs. After Rider finished indexing the Unreal Engine sources, all seven read-only Lyra checks passed. The `EndPlay` override summary also matched direct inspection in this run. [Release notes](RELEASE_NOTES.md) · [Validation record](docs/VALIDATION.md)
+Version **0.4.1** targets **Rider 2026.3.2 on Windows**. The same ten tools now report virtual method attributes and static variable access kinds where Rider can establish them. Reference snippets follow the matched column on long lines. [Release notes](RELEASE_NOTES.md) · [Validation record](docs/VALIDATION.md)
 
 It runs inside Rider and uses the same ReSharper C++ project model and semantic infrastructure that power the IDE. Game modules, GameFeature plugins, Engine source, templates, and Unreal reflection macros shaped its design and validation. This is a Rider plugin; it does not need to be installed in your Unreal project.
 
@@ -12,9 +12,9 @@ It runs inside Rider and uses the same ReSharper C++ project model and semantic 
 
 | Task | Tools |
 | --- | --- |
-| Identify a symbol at a declaration, definition, or resolvable use | `resharper_cpp_inspect_symbol` |
+| Identify a symbol and check whether a method is virtual, pure virtual or final | `resharper_cpp_inspect_symbol` |
 | Find exact names and disambiguate overloads or scopes | `resharper_cpp_search_symbols` |
-| Trace a symbol's direct semantic references | `resharper_cpp_find_references` |
+| Trace references and distinguish reads, writes and combined access where available | `resharper_cpp_find_references` |
 | Explore base and derived types | `resharper_cpp_get_direct_base_types`, `resharper_cpp_find_derived_types` |
 | Follow overridden and overriding members | `resharper_cpp_get_direct_overridden_members`, `resharper_cpp_find_overriding_members` |
 | Navigate declarations in a known file | `resharper_cpp_list_symbols_in_file` |
@@ -70,6 +70,7 @@ Writing is best effort: calls do not wait for disk, a full 32-record queue drops
 ## Behavior and limits
 
 - Queries depend on Rider's current project model, PSI, indexes, and settings. An empty result is not proof that a symbol or relationship cannot exist in another context.
+- Method flags are strings. Keep `"unknown"` distinct from `"false"`. Access kinds represent Rider's static analysis. For example, passing a variable by mutable reference can count as `read_write` even if its value never changes at runtime.
 - Search accepts exact, case-sensitive names, including indexed template specializations and Rider's returned operator names. A bare template short name can return its indexed family. Reference queries do not automatically merge references to base members or overrides.
 - Large Engine queries can take substantial time. Pagination bounds the response size, but some queries still compute the complete result before returning a page. Diagnostics rerun analysis for each page.
 - Diagnostic analysis can run Rider's normal Unreal/UHT stage when Rider considers it applicable. The plugin does not expose a build command or directly launch UBT/UHT, and diagnostics are not a substitute for compiling your project.

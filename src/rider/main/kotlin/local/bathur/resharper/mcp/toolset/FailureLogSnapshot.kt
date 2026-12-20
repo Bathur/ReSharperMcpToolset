@@ -55,7 +55,7 @@ internal class FailureLogSnapshot private constructor(
         private const val MaxOmissionDetails = 32
         private val ResultCollections = setOf(
             "symbols", "targets", "base_types", "derived_types", "overridden_members",
-            "overriding_members", "references", "findings",
+            "overriding_members", "references", "findings", "parent_candidates",
         )
 
         fun capture(

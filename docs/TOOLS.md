@@ -48,7 +48,9 @@ All list tools accept the following optional paging arguments. Inspection and fi
 
 Read `page.has_more`; when it is `true`, repeat the same query with `offset` set to `page.next_offset`. Paging is stateless. Results may change if source, indexing, or Rider settings change between calls; pagination does not hold a snapshot or make a large query cheaper. Diagnostics explicitly reruns the full analysis for each page.
 
-`page.returned_count` is the current page size. `page.total_mapped_count` is included when the tool can report it reliably; an omitted count is not zero. `page.skipped_count` and `diagnostics` describe incomplete mapping or collection. A result can have `status: "ok"` and `has_more: true`: pagination alone is not a partial result.
+`page.returned_count` is the current page size. `page.total_mapped_count` is included only when reliable. If the index is unavailable, the target is ambiguous or the tool cannot run the requested query, the total is omitted. A completed search with no matches reports zero. Read `status` and `diagnostics` before interpreting an empty page.
+
+`page.skipped_count` counts omitted result items. If a returned symbol is missing some of its source positions, its declaration and definition counts cover only mapped positions. The response can then be `partial` with `incomplete_symbol_locations`, zero skipped items and a reliable count of matched entities. Pagination alone can produce `ok` with `has_more: true`.
 
 Every tool accepts optional `timeout_ms`:
 
@@ -89,7 +91,15 @@ An empty search result does not by itself prove that a symbol does not exist or 
 
 Required arguments: `file_path`, `line`, `column`. Optional: `timeout_ms`.
 
-The `symbols[]` result contains each candidate's summary, physical `declarations[]` and `definitions[]`, accessibility, and virtual/pure-virtual/final information. Semantic flags such as `is_virtual` are strings, allowing `"unknown"`; clients should not treat them as JSON booleans.
+The `symbols[]` result contains each candidate's summary, mapped physical `declarations[]` and `definitions[]`, accessibility and three method flags. Inspection uses the same location collection for its summary counts, navigation and arrays.
+
+| Flag | Interpretation for a supported method |
+| --- | --- |
+| `is_virtual` | Includes methods that override a virtual base without repeating the keyword. |
+| `is_pure_virtual` | Whether the method itself is pure virtual. A concrete override of a pure virtual member can report `"false"`. |
+| `is_final` | The member's final specifier. A final class alone does not set this flag on its members. |
+
+These fields contain the **strings** `"true"`, `"false"` or `"unknown"`. Compare the actual values. A nonempty string such as `"false"` can be truthy in client code. Attributes require a unique supported C++ member with a usable inheritance model. Ambiguous candidates, types, free functions and incomplete or synthetic models retain `"unknown"`. If reading the attributes fails, the identity is retained and the response reports `partial` with `unreadable_method_flags`.
 
 A resolved overloaded call returns the specific overload selected by Rider. `ok` means one C++ target was resolved and its reported locations were mapped; it does not certify that the surrounding source is free of access, argument, or other resolve errors. Use diagnostics to investigate code issues. An ambiguous position returns candidate identities without silently selecting one.
 
@@ -112,6 +122,8 @@ The example path and coordinates are illustrative. Replace them with a real inde
 Required argument: `name`, an exact, case-sensitive short name or C++ qualified name. Optional: `kinds` (default `[]`, meaning all kinds), `offset`, `max_results`, `timeout_ms`.
 
 The response contains `symbols[]` with all matching candidates on the requested page. Multiple overloads or scopes are normal search results; this tool does not choose a target for you. A qualified name narrows the scope but can still match multiple overloads.
+
+A leading `::` is optional for matching. `::N::Thing` and `N::Thing` select the same owner. A single identifier such as `::Thing` remains a short-name search across scopes. Check the returned `qualified_name` to select a global declaration.
 
 Template arguments remain part of the exact match: `Box<int>` does not select another specialization or the primary template. A bare short name such as `Box` can return the indexed template family. Prefer a returned `qualified_name` when selecting a particular specialization or operator; a template instantiation that Rider has not independently indexed is not guaranteed to be searchable.
 
@@ -141,7 +153,18 @@ These are counts of unresolved index occurrences, not a proven number of missing
 
 Required arguments: `file_path`, `line`, `column`. Optional: `offset`, `max_results`, `timeout_ms`.
 
-`targets[]` identifies the resolved symbol; `references[]` contains physical `location`, source `context`, and `usage_kind`. The current implementation reports `usage_kind: "unknown"`; do not infer read/write/call classifications from it.
+`targets[]` identifies the resolved symbol. Each entry of `references[]` has a physical `location`, source `context` and `usage_kind`. Rider can classify supported expressions that refer to fields, local or global variables and ordinary function parameters.
+
+| `usage_kind` | Example or limit |
+| --- | --- |
+| `read` | Testing a counter in `if (Count > 0)` |
+| `write` | Assigning to the counter in `Count = 5` |
+| `read_write` | Updating it in `Count--`. Rider can also report this for a non-const reference binding. |
+| `unknown` | No supported classification, including function and type references, text-only matches, macro-substituted identifiers or conflicting expression contexts at one physical location |
+
+The classification comes from Rider's C++ expression analysis. It describes potential access, without proving a runtime mutation or identifying calls. A classification exception retains the reference with `unknown` and reports `unreadable_reference_usage`. Unsupported shapes normally keep `unknown` without a diagnostic.
+
+Finder still searches and maps the full result set for each request. Only the requested page needs context strings and access classification. Long contexts retain up to 500 UTF-16 code units around the matched column, including ellipses on clipped sides. Use `location.column` against the original line, since leading whitespace or part of the line may be absent from `context`.
 
 References are to the exact semantic target. They do not automatically include references to base or overriding members, and they are not a caller/callee graph. Resolve ambiguity first, then combine references with inspection and source reading to understand how the symbol is used.
 
@@ -176,7 +199,7 @@ For derived/overriding queries, `page.skipped_count` accounts for unavailable or
 
 Required argument: `file_path`. Optional: `offset`, `max_results`, `timeout_ms`.
 
-`symbols[]` is a source-ordered outline of physical declaration and definition occurrences in one primary C++ PSI context. Each occurrence has a `location`, identity fields, `declaration_role`, `outline_index`, `parent_outline_index`, and `depth`. Parent indexes refer to the full outline, so a parent may be on an earlier page. Pass an occurrence's location to inspection for canonical identity and the full declaration/definition set.
+`symbols[]` is a source-ordered outline of physical declaration and definition occurrences in one primary C++ PSI context. Each occurrence has a `location`, identity fields, `declaration_role`, `outline_index`, `parent_outline_index`, and `depth`. Parent indexes refer to the full outline, so a parent may be on an earlier page. Pass an occurrence's location to inspection for canonical identity and mapped declarations and definitions.
 
 The outline excludes locals, parameters, preprocessor directives, macro definitions, include expansions, and synthetic declarations introduced by macro substitution. Rider qualifier-group nodes are traversed without being counted as declarations or skipped results. A valid indexed file with no declarations covered by the outline can return `ok` with an empty list. Unreadable, unmappable, or truncated structure is reported as `partial` with diagnostics.
 
@@ -232,6 +255,8 @@ If the parent belongs to multiple project entities, the response contains `paren
 
 Completed responses report `before` and `after` states for `project_item_registered`, `cpp_psi_source_registered`, `primary_cpp_psi_available`, and `provides_code_model`. `semantic_ready` is true only when all four are true. The `verification_scope` is `project_item_and_primary_cpp_psi`; readiness does not guarantee that every global symbol-name cache is already up to date.
 
+After a write, the plugin requires a new PSI observation. The same physical file may already have semantic data in a different project. If the deadline expires before any fresh observation, `semantic_verification_unavailable` explains that the three `after` semantic flags are unconfirmed and therefore false. Rider's returned item ID can still confirm the project item. An accepted registration in this state returns `partial` with `registered_semantic_pending`.
+
 | Outcome | Interpretation |
 | --- | --- |
 | `not_attempted` | A preflight condition prevented registration; `action_performed` is `none`. |
@@ -257,7 +282,7 @@ Higher-level questions can be investigated by combining the tools with source re
 
 | Question | Available evidence | Limits |
 | --- | --- | --- |
-| Who might call this function? | `find_references` locates semantic uses of the selected function. Reading the surrounding source helps distinguish direct calls from other uses and identify their enclosing code. | References have `usage_kind: "unknown"` and no enclosing-function field. Taking a function's address is not itself a call; indirect callers are not automatically recovered. |
+| Who might call this function? | `find_references` locates semantic uses of the selected function. Reading the surrounding source helps distinguish direct calls from other uses and identify their enclosing code. | Function references retain `usage_kind: "unknown"` and have no enclosing-function field. Taking an address alone does not call the function. |
 | Which functions are called from this function? | Reading the implementation reveals explicit call expressions. `inspect_symbol` at a resolvable callee identifier identifies Rider's selected target or overload. Override queries can expose related implementations. | There is no automatic callee enumeration. These results do not establish which branches execute or which implementation a virtual, function-pointer, delegate, or reflected call reaches at runtime. |
 | What code could a change affect? | References, type relationships, and override relationships help identify related code worth reviewing, across game modules, plugins, and Rider-known Engine source. | This is not exhaustive impact analysis. References to base and overriding members require separate queries; `ue_module` reports ownership, not module dependencies. |
 

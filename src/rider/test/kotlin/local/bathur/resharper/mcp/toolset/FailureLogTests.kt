@@ -70,6 +70,19 @@ private fun snapshotTests() {
     check(row["result_collection_counts"]!!.jsonObject["references"]!!.jsonPrimitive.int == 1_000)
     check(!row["truncation"]!!.jsonObject["applied"]!!.jsonPrimitive.boolean)
 
+    val ambiguous = decode(FailureLogSnapshot.capture(
+        tool = "resharper_cpp_add_existing_file", arguments = emptyMap(), outcome = "response",
+        durationMillis = 1, pluginVersion = "test", riderBuild = "RD-test",
+        response = JsonObject(mapOf(
+            "status" to JsonPrimitive("ambiguous"),
+            "parent_candidates" to JsonArray(listOf("ProjectA", "ProjectB").map {
+                JsonObject(mapOf("project_name" to JsonPrimitive(it)))
+            }),
+        )),
+    ).encode())
+    check("parent_candidates" !in ambiguous["response"]!!.jsonObject)
+    check(ambiguous["result_collection_counts"]!!.jsonObject["parent_candidates"]!!.jsonPrimitive.int == 2)
+
     val hostile = "\u0000\"\\\n😀中".repeat(100_000)
     val huge = sample(mapOf("file_path" to "C:/重要/😀.cpp", "payload" to hostile, "kinds" to List(10_000) { hostile }, "line" to 17, "column" to 23))
     val encoded = huge.encode()

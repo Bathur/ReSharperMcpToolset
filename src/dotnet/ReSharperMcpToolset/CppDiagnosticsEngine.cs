@@ -227,7 +227,7 @@ namespace Bathur.ReSharperMcpToolset
                     {
                         highlightingIsValid = highlighting.IsValid();
                     }
-                    catch
+                    catch (Exception ex) when (!(ex is OperationCanceledException))
                     {
                         invalidRangeCount++;
                         continue;
@@ -244,7 +244,7 @@ namespace Bathur.ReSharperMcpToolset
                     {
                         severity = info.GetSeverity(_highlightingSettingsManager, sourceFile, settings);
                     }
-                    catch
+                    catch (Exception ex) when (!(ex is OperationCanceledException))
                     {
                         unreadableSeverityCount++;
                         continue;
@@ -291,7 +291,7 @@ namespace Bathur.ReSharperMcpToolset
                             inspectionId = highlighting.GetConfigurableSeverityId(attribute, false) ?? string.Empty;
                         }
                     }
-                    catch
+                    catch (Exception ex) when (!(ex is OperationCanceledException))
                     {
                         metadataUnreadable = true;
                     }
@@ -306,7 +306,7 @@ namespace Bathur.ReSharperMcpToolset
                             .OrderBy(id => id, StringComparer.Ordinal)
                             .ToArray();
                     }
-                    catch
+                    catch (Exception ex) when (!(ex is OperationCanceledException))
                     {
                         compilerIds = Array.Empty<string>();
                         metadataUnreadable = true;
@@ -317,7 +317,7 @@ namespace Bathur.ReSharperMcpToolset
                     {
                         message = highlighting.ToolTip ?? string.Empty;
                     }
-                    catch
+                    catch (Exception ex) when (!(ex is OperationCanceledException))
                     {
                         metadataUnreadable = true;
                     }
@@ -328,7 +328,7 @@ namespace Bathur.ReSharperMcpToolset
                         {
                             message = highlighting.ErrorStripeToolTip ?? string.Empty;
                         }
-                        catch
+                        catch (Exception ex) when (!(ex is OperationCanceledException))
                         {
                             metadataUnreadable = true;
                         }
@@ -359,18 +359,9 @@ namespace Bathur.ReSharperMcpToolset
                     mappedFindings.Add(new RankedFinding(finding, severity));
                 }
 
-                var orderedFindings = mappedFindings
-                    .OrderBy(item => item.Finding.Range.FilePath, StringComparer.OrdinalIgnoreCase)
-                    .ThenBy(item => item.Finding.Range.StartLine)
-                    .ThenBy(item => item.Finding.Range.StartColumn)
-                    .ThenBy(item => item.Finding.Range.EndLine)
-                    .ThenBy(item => item.Finding.Range.EndColumn)
-                    .ThenByDescending(item => (int)item.Severity)
-                    .ThenBy(item => item.Finding.InspectionId, StringComparer.Ordinal)
-                    .ThenBy(item => item.Finding.HighlightingType, StringComparer.Ordinal)
-                    .ThenBy(item => item.Finding.Stage, StringComparer.Ordinal)
-                    .Select(item => item.Finding)
-                    .ToArray();
+                requestLifetime.ThrowIfNotAlive();
+                var orderedFindings = OrderFindings(mappedFindings);
+                requestLifetime.ThrowIfNotAlive();
                 var pageItems = orderedFindings.Skip(request.Offset).Take(request.MaxResults).ToArray();
                 var hasMore = request.Offset + pageItems.Length < orderedFindings.Length;
                 var hasReliableMappedCount = invalidRangeCount == 0 &&
@@ -466,6 +457,25 @@ namespace Bathur.ReSharperMcpToolset
                     $"Rider C++ diagnostics failed during {stage}.",
                     exception);
             }
+        }
+
+        private static CppDiagnosticFinding[] OrderFindings(IEnumerable<RankedFinding> findings)
+        {
+            // Stage callbacks can arrive in a different order when fetching another page.
+            return findings
+                .OrderBy(item => item.Finding.Range.FilePath, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(item => item.Finding.Range.StartLine)
+                .ThenBy(item => item.Finding.Range.StartColumn)
+                .ThenBy(item => item.Finding.Range.EndLine)
+                .ThenBy(item => item.Finding.Range.EndColumn)
+                .ThenByDescending(item => (int)item.Severity)
+                .ThenBy(item => item.Finding.InspectionId, StringComparer.Ordinal)
+                .ThenBy(item => item.Finding.HighlightingType, StringComparer.Ordinal)
+                .ThenBy(item => item.Finding.Stage, StringComparer.Ordinal)
+                .ThenBy(item => item.Finding.Message, StringComparer.Ordinal)
+                .ThenBy(item => string.Join("\0", item.Finding.CompilerIds), StringComparer.Ordinal)
+                .Select(item => item.Finding)
+                .ToArray();
         }
 
         private SourceFileResolution ResolveSourceFile(string filePath)

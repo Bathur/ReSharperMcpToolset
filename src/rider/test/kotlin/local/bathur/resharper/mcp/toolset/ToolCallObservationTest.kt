@@ -47,11 +47,12 @@ internal fun runToolObservationTests() = runBlocking {
         check(result === expectedResult)
         check(recordCount == 1)
         check(argumentCount == 1)
-        check(recorded?.tool == "non_ok_tool")
-        check(recorded?.arguments?.get("file_path") == "C:/source/Probe.cpp")
-        check(checkNotNull(recorded).duration >= 0)
-        check(recorded?.response === response)
-        check(recorded?.failure == null)
+        val call = checkNotNull(recorded)
+        check(call.tool == "non_ok_tool")
+        check(call.arguments["file_path"] == "C:/source/Probe.cpp")
+        check(call.duration >= 0)
+        check(call.response === response)
+        check(call.failure == null)
     }
 
     // The logger is allowed to drop a record, including when preparing arguments fails.
@@ -109,8 +110,9 @@ internal fun runToolObservationTests() = runBlocking {
         }.exceptionOrNull()
         check(caught === original)
         check(recordCount == 1)
-        check(recorded?.response === response)
-        check(recorded?.failure === original)
+        val call = checkNotNull(recorded)
+        check(call.response === response)
+        check(call.failure === original)
     }
 
     var cancellationRecord: Throwable? = null

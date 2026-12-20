@@ -220,7 +220,7 @@ internal class ExistingCppFileRegistration(private val project: Project) {
             val after = if (before.semanticReady) {
                 before
             } else {
-                awaitSemanticReady(parent, filePath, deadlineNanos, before)
+                awaitSemanticReady(parent, filePath, deadlineNanos, alreadyRegistered = before)
             }
             return completedResponse(
                 filePath,
@@ -265,7 +265,7 @@ internal class ExistingCppFileRegistration(private val project: Project) {
         val addItemResult = addCallCompletion.result
 
         if (addItemResult == null) {
-            val after = currentSnapshotOrBefore(parent, filePath, deadlineNanos, before)
+            val after = snapshot(parent, filePath, querySemanticState(filePath, deadlineNanos))
             return completedResponse(
                 filePath,
                 parent,
@@ -285,7 +285,7 @@ internal class ExistingCppFileRegistration(private val project: Project) {
         }
 
         if (!addItemResult.success) {
-            val after = currentSnapshotOrBefore(parent, filePath, deadlineNanos, before)
+            val after = snapshot(parent, filePath, querySemanticState(filePath, deadlineNanos))
             return completedResponse(
                 filePath,
                 parent,
@@ -303,25 +303,14 @@ internal class ExistingCppFileRegistration(private val project: Project) {
             )
         }
 
-        val projectItemConfirmedByAddResult = addItemResult.itemId != null
-        val initialAfter = currentSnapshotOrBefore(
+        // A shared file can already have PSI through a different project. Only a new
+        // observation can confirm readiness after Add Existing Item was accepted.
+        val after = awaitSemanticReady(
             parent,
             filePath,
             deadlineNanos,
-            before,
-            projectItemConfirmedByAddResult,
+            projectItemConfirmed = addItemResult.itemId != null,
         )
-        val after = if (initialAfter.semanticReady) {
-            initialAfter
-        } else {
-            awaitSemanticReady(
-                parent,
-                filePath,
-                deadlineNanos,
-                initialAfter,
-                projectItemConfirmedByAddResult,
-            )
-        }
         return completedResponse(
             filePath,
             parent,
@@ -359,49 +348,22 @@ internal class ExistingCppFileRegistration(private val project: Project) {
         parent: ParentCandidate,
         filePath: Path,
         deadlineNanos: Long,
-        initial: RegistrationSnapshot,
+        alreadyRegistered: RegistrationSnapshot? = null,
         projectItemConfirmed: Boolean = false,
-    ): RegistrationSnapshot {
-        var last = initial
-        var delayMillis = 50L
-        while (true) {
-            val semanticState = querySemanticState(filePath, deadlineNanos)
-                ?: return last.copy(
-                    projectItemRegistered = projectItemConfirmed || isProjectItemRegistered(parent, filePath)
-                )
-            last = snapshot(parent, filePath, semanticState, projectItemConfirmed)
-            if (last.semanticReady) return last
-
-            val remaining = remainingMillis(deadlineNanos) ?: return last
-            delay(minOf(delayMillis, remaining))
-            delayMillis = (delayMillis * 2).coerceAtMost(500L)
-        }
-    }
-
-    private suspend fun currentSnapshotOrBefore(
-        parent: ParentCandidate,
-        filePath: Path,
-        deadlineNanos: Long,
-        before: RegistrationSnapshot,
-        projectItemConfirmed: Boolean = false,
-    ): RegistrationSnapshot {
-        val semanticState = querySemanticState(filePath, deadlineNanos)
-            ?: return before.copy(
-                projectItemRegistered = projectItemConfirmed || isProjectItemRegistered(parent, filePath)
-            )
-        return snapshot(parent, filePath, semanticState, projectItemConfirmed)
-    }
+    ): RegistrationSnapshot = awaitRegistrationSnapshot(
+        alreadyRegistered,
+        query = { querySemanticState(filePath, deadlineNanos) },
+        itemPresent = { projectItemConfirmed || isProjectItemRegistered(parent, filePath) },
+        remaining = { remainingMillis(deadlineNanos) },
+    )
 
     private fun snapshot(
         parent: ParentCandidate,
         filePath: Path,
-        semanticState: CppFileSemanticStateResponse,
-        projectItemConfirmed: Boolean = false,
+        semanticState: CppFileSemanticStateResponse?,
     ): RegistrationSnapshot = RegistrationSnapshot(
-        projectItemRegistered = projectItemConfirmed || isProjectItemRegistered(parent, filePath),
-        cppPsiSourceRegistered = semanticState.cppPsiSourceRegistered,
-        primaryCppPsiAvailable = semanticState.primaryCppPsiAvailable,
-        providesCodeModel = semanticState.providesCodeModel,
+        projectItemRegistered = isProjectItemRegistered(parent, filePath),
+        observation = semanticState,
     )
 
     private fun isProjectItemRegistered(parent: ParentCandidate, filePath: Path): Boolean {
@@ -432,7 +394,13 @@ internal class ExistingCppFileRegistration(private val project: Project) {
         put("after", snapshotJson(after))
         put("semantic_ready", after.semanticReady)
         put("verification_scope", VerificationScope)
-        put("diagnostics", diagnosticsJson(diagnostics))
+        val reported = if (after.observation == null) {
+            diagnostics + RegistrationDiagnostic(
+                "semantic_verification_unavailable",
+                "C++ readiness after the request could not be checked before the timeout."
+            )
+        } else diagnostics
+        put("diagnostics", diagnosticsJson(reported))
     }
 
     private fun preflightFailure(
@@ -471,6 +439,7 @@ internal class ExistingCppFileRegistration(private val project: Project) {
                 }
             )
         }
+        if (snapshot.observation == null) return diagnostics
         if (!snapshot.cppPsiSourceRegistered) {
             diagnostics += RegistrationDiagnostic(
                 "cpp_psi_source_not_ready",
@@ -530,24 +499,42 @@ internal class ExistingCppFileRegistration(private val project: Project) {
             get() = projectEntity.name
     }
 
-    private data class RegistrationSnapshot(
-        val projectItemRegistered: Boolean,
-        val cppPsiSourceRegistered: Boolean,
-        val primaryCppPsiAvailable: Boolean,
-        val providesCodeModel: Boolean,
-    ) {
-        val semanticReady: Boolean
-            get() = projectItemRegistered &&
-                cppPsiSourceRegistered &&
-                primaryCppPsiAvailable &&
-                providesCodeModel
-    }
-
     private data class RegistrationDiagnostic(val code: String, val message: String)
 
     private data class AddCallCompletion(val result: RdAddItemDataResult?)
 
     private companion object {
         const val VerificationScope = "project_item_and_primary_cpp_psi"
+    }
+}
+
+/** The booleans describe confirmed facts. No observation after a write means no confirmed PSI. */
+internal class RegistrationSnapshot(
+    val projectItemRegistered: Boolean,
+    val observation: CppFileSemanticStateResponse?,
+) {
+    val cppPsiSourceRegistered = observation?.cppPsiSourceRegistered == true
+    val primaryCppPsiAvailable = observation?.primaryCppPsiAvailable == true
+    val providesCodeModel = observation?.providesCodeModel == true
+    val semanticReady = projectItemRegistered && cppPsiSourceRegistered && primaryCppPsiAvailable && providesCodeModel
+}
+
+internal suspend fun awaitRegistrationSnapshot(
+    alreadyRegistered: RegistrationSnapshot?,
+    query: suspend () -> CppFileSemanticStateResponse?,
+    itemPresent: () -> Boolean,
+    remaining: () -> Long?,
+): RegistrationSnapshot {
+    // A preflight observation is reusable only on the idempotent, no-write path.
+    var last = alreadyRegistered?.takeIf { it.projectItemRegistered }?.observation
+    var delayMillis = 50L
+    while (true) {
+        val state = query() ?: return RegistrationSnapshot(itemPresent(), last)
+        last = state
+        val snapshot = RegistrationSnapshot(itemPresent(), state)
+        if (snapshot.semanticReady) return snapshot
+        val budget = remaining() ?: return snapshot
+        delay(minOf(delayMillis, budget))
+        delayMillis = (delayMillis * 2).coerceAtMost(500L)
     }
 }

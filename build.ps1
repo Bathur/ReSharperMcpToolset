@@ -71,8 +71,9 @@ $env:NUGET_HTTP_CACHE_PATH = Join-Path $cacheBase ".nuget\http-cache"
 $env:NUGET_PLUGINS_CACHE_PATH = Join-Path $cacheBase ".nuget\plugins-cache"
 $env:NUGET_SCRATCH = Join-Path $cacheBase ".nuget\scratch"
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = "1"
-$env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE = "1"
-$env:DOTNET_GENERATE_ASPNET_CERTIFICATE = "0"
+# Each exported source tree gets a fresh CLI home. Keep SDK first use local to this build.
+$env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = "false"
+$env:DOTNET_GENERATE_ASPNET_CERTIFICATE = "false"
 
 Push-Location -LiteralPath $repoRoot
 try {

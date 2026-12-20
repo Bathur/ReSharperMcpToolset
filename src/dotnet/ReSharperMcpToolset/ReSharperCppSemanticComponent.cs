@@ -6,6 +6,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using JetBrains.Application.BuildScript.Application.Zones;
 using JetBrains.Application.Parts;
 using JetBrains.Application.Progress;
 using JetBrains.Application.Threading;
@@ -18,6 +19,7 @@ using JetBrains.RdBackend.Common.Features;
 using JetBrains.ReSharper.Feature.Services.Util;
 using JetBrains.ReSharper.Feature.Services.Protocol;
 using JetBrains.ReSharper.Feature.Services.Cpp.UE4;
+using JetBrains.ReSharper.Feature.Services.Daemon;
 using JetBrains.ReSharper.Psi;
 using JetBrains.ReSharper.Psi.Impl.Search.Operations;
 using JetBrains.ReSharper.Psi.Resolve;
@@ -29,6 +31,12 @@ using TypedDocLine = JetBrains.Util.dataStructures.TypedIntrinsics.Int32<JetBrai
 
 namespace Bathur.ReSharperMcpToolset
 {
+    // Match the host C++ PSI and feature-service zones. Lightweight Rider has no C++ cache or module provider.
+    [ZoneMarker]
+    internal sealed class ZoneMarker : IRequire<ILanguageCppZone>, IRequire<DaemonZone>
+    {
+    }
+
     [SolutionComponent(Instantiation.ContainerAsyncAnyThreadSafe)]
     public sealed class ReSharperCppSemanticComponent
     {
@@ -58,13 +66,11 @@ namespace Bathur.ReSharperMcpToolset
                 globalSymbolCache,
                 logger);
 
+            // Method inspection can now materialize C++ inheritance data, just like the hierarchy tools.
             model.InspectSymbol.SetAsync((requestLifetime, request) =>
-                shellLocks.ExecuteOrQueueReadLockAsync(
+                shellLocks.StartReadActionAsync(
                     requestLifetime,
-                    "Rider C++ inspect symbol",
-                    () => engine.InspectSymbol(requestLifetime, request),
-                    nameof(ReSharperCppSemanticComponent),
-                    nameof(CppSemanticEngine.InspectSymbol)));
+                    readLifetime => engine.InspectSymbol(readLifetime, request)));
 
             model.SearchSymbols.SetAsync((requestLifetime, request) =>
                 shellLocks.StartReadActionAsync(

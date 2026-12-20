@@ -1,5 +1,19 @@
 # Release notes
 
+## 0.4.1
+
+For **Rider 2026.3.2 on Windows, build `RD-263.9005.99`**. This update retains all ten tool names, inputs and the existing RD protocol.
+
+- Inspect a supported C++ method to see whether it is virtual, pure virtual or final. These string fields keep `"unknown"` when a reliable inheritance model is unavailable. Inspection now runs in a cancellable background read action.
+- Find references to a variable or field to see Rider's static `read`, `write` or `read_write` classification on supported expressions. Other uses keep `unknown`. A mutable reference can count as combined access. Check the source before inferring a runtime write.
+- Reference pages extract context only for returned positions. Long snippets follow the matched column. Each page still runs the full search.
+- Unexecuted queries omit the mapped total. Missing physical declarations or definitions can make a returned symbol partial even when another location is available. Inspection uses the same positions for counts and arrays.
+- Registration now requires fresh C++ evidence after a project-model write. An accepted item without verified readiness stays pending. Local failure logs record only the number of parent candidates.
+- The backend component requires Rider's C++ and daemon zones. Diagnostic ordering now distinguishes tied messages and compiler IDs, and mapping preserves cancellation.
+- When building from source, `build.ps1` prevents the .NET SDK from adding a checkout's local tools directory to your user PATH during first use. It leaves existing PATH entries untouched.
+
+The installed package passed 64 assertions in 30 Lyra regression calls. Eight additional calls brought the total to 38 across all ten tools. The first reference query produced a 1.506-second main-thread warning during preparation. The independent build reproduced the plugin ZIP, and Plugin Verifier 1.411 reported **Compatible**. Review the [tool reference](docs/TOOLS.md) and [validation record](docs/VALIDATION.md) for supported cases and remaining limitations.
+
 ## 0.3.26
 
 Use **0.3.26** with **Rider 2026.3.2 on Windows, build `RD-263.9005.99`**. For Rider 2026.3.1 (`RD-263.8311.205`), use 0.3.25.

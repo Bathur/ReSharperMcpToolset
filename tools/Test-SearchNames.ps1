@@ -111,6 +111,13 @@ Assert-Match 'ordinary short name' $plain 'Thing' 'N::Thing' $true
 Assert-Match 'ordinary short-name case' $plain 'thing' 'N::thing' $false
 Assert-Match 'ordinary prefix is not a match' $plain 'ThingMore' 'N::ThingMore' $false
 
+# A leading :: is optional in the existing exact-name API. A single part remains a short-name query.
+$prefixArguments = [object[]]@('::Thing', $null)
+if (-not $compatibility.Invoke($null, $prefixArguments)) { throw 'Prefixed identifier rejected.' }
+Assert-Match 'global short-name match' $prefixArguments[1] 'Thing' 'Thing' $true
+Assert-Match 'prefixed short-name compatibility' $prefixArguments[1] 'Thing' 'N::Thing' $true
+Assert-Match 'prefixed short-name case' $prefixArguments[1] 'thing' 'N::thing' $false
+
 $qualified = New-Query 'N::Thing' (New-SdkName @($n, $thing)) @('Thing')
 $globalQualified = New-Query '::N::Thing' (New-SdkName @($n, $thing)) @('Thing')
 if (-not $qualified.RequiresQualifiedName) { throw 'Qualified queries must retain the owner constraint.' }
