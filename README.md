@@ -4,7 +4,7 @@
 
 ReSharper MCP Toolset brings ReSharper C++ semantic capabilities to AI assistants through JetBrains Rider's built-in MCP server. Designed around Unreal Engine C++ development workflows, it lets an assistant inspect symbols, trace references, explore inheritance and overrides, read declaration outlines, and query C++ diagnostics in the context of your loaded project.
 
-Version **0.4.1** targets **Rider 2026.3.2 on Windows**. The same ten tools now report virtual method attributes and static variable access kinds where Rider can establish them. Reference snippets follow the matched column on long lines. [Release notes](RELEASE_NOTES.md) · [Validation record](docs/VALIDATION.md)
+Version **0.4.2** supports **Rider 2026.3.2.1 on Windows**. If you upgraded Rider from 2026.3.2, install the 0.4.2 plugin ZIP and restart Rider. All ten tools keep their existing names and parameters. [Release notes](RELEASE_NOTES.md) · [Validation record](docs/VALIDATION.md)
 
 It runs inside Rider and uses the same ReSharper C++ project model and semantic infrastructure that power the IDE. Game modules, GameFeature plugins, Engine source, templates, and Unreal reflection macros shaped its design and validation. This is a Rider plugin; it does not need to be installed in your Unreal project.
 
@@ -31,7 +31,7 @@ For parameters, response fields, and troubleshooting details, see the [tool refe
 
 ## Requirements
 
-- **Windows and JetBrains Rider 2026.3.2, build `RD-263.9005.99`.** Both plugin compatibility bounds specify this exact build. For Rider 2026.3.1 (`RD-263.8311.205`), use plugin 0.3.25.
+- **Windows and JetBrains Rider 2026.3.2.1, build `RD-263.9005.134`.** Both plugin compatibility bounds specify this exact build. For Rider 2026.3.2 (`RD-263.9005.99`), use plugin 0.4.1.
 - Rider's C++ support and bundled MCP Server plugin enabled.
 - A project or solution loaded in Rider, with the relevant C++ files registered and indexed. Engine and library queries require those sources to be known to Rider.
 - An MCP client connected to Rider. Runtime validation has used Codex; other clients have not been independently validated by this project.

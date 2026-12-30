@@ -1,5 +1,15 @@
 # Release notes
 
+## 0.4.2
+
+Use **0.4.2** with **Rider 2026.3.2.1 on Windows, build `RD-263.9005.134`**. If you are staying on Rider 2026.3.2 (`RD-263.9005.99`), keep 0.4.1.
+
+This compatibility update changes the required Rider build and SDK download location. The RD model, generated protocol and all ten tools are unchanged. Existing MCP calls need no changes.
+
+An independent build reproduced the plugin ZIP tested in Rider. All 27 tasks ran offline with cached dependencies. Six isolated checks passed, including 57 downloader cases. Plugin Verifier 1.411 reported **Compatible**.
+
+In Lyra, 39 calls exercised all nine read-only tools. The standard suite passed all 64 assertions. The known `UActorComponent::EndPlay` summary discrepancy recurred. The direct override was correct, but its signature, navigation and declaration count differed from inspection. Use `resharper_cpp_inspect_symbol` at the returned location to confirm those details. [Validation record](docs/VALIDATION.md)
+
 ## 0.4.1
 
 For **Rider 2026.3.2 on Windows, build `RD-263.9005.99`**. This update retains all ten tool names, inputs and the existing RD protocol.

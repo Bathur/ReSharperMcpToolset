@@ -4,7 +4,37 @@ This record describes observed development results for a ReSharper C++ plugin de
 
 The observations below identify the Rider and plugin revisions tested; coverage is limited to the listed environments and scenarios.
 
-## Current release 0.4.1
+## Current release 0.4.2
+
+On 2026-12-30, testing used **Rider 2026.3.2.1 on Windows, build `RD-263.9005.134`**. The packaged descriptor sets both compatibility bounds to this build. The [SDK model](BUILDING.md#obtain-the-rd-model-input) matched the 2026.3.2 JAR byte for byte. Regenerating the protocol left both the Kotlin and C# sources unchanged.
+
+### Build and installation
+
+The frontend compiled with Rider's JBR 25.0.5.1. The backend compiled with .NET SDK 10.0.401 against Rider's ReSharperHost assemblies. Packaging, configuration validation and all five isolated plugin checks passed. Plugin Verifier 1.411 reported **Compatible**. The installed JAR and DLL matched the entries in the 410,087-byte plugin ZIP by SHA-256. Rider's main backend loaded assembly `0.4.2.0`.
+
+### Installed Lyra regression
+
+After Engine indexing finished, Codex discovered all ten tools. The 30-call suite passed all 64 assertions. Nine follow-up calls checked six more variables, repeated the upstream member comparison and inspected a previous reference location. Together the 39 calls exercised all nine read-only tools. This run did not invoke `add_existing_file`.
+
+| Check | Observed result |
+| --- | --- |
+| Symbols and references | Rider found two exact `IsExperienceLoaded` candidates. The component method gained one call site in the project, bringing the total to 14. The previous 13 entries were unchanged. Both the new and previous first reference resolved to the same method. |
+| Outline and relationships | The component header had 37 entries and two direct base types. Interface implementation, override traversal in both directions, method attributes and template specialization checks passed. |
+| Variable access and paging | The four counter references were `write`, `read`, `read_write` and `read`. Two pages reproduced the complete list. Six additional queries returned the same 28 references as 0.4.1, including four with unknown access. |
+| Diagnostics | The same four ShooterCore warnings retained their inspection IDs, ranges and messages. One additional raw highlight fell below the warning threshold. |
+| Negative cases and recovery | A completed search with no matches reported zero. Two unsupported queries omitted totals. An overriding-member query timed out at the requested 1,000 ms. The next inspection succeeded in about 19 ms. |
+
+**Known limitation.** Both upstream checks returned the correct direct member, `UActorComponent::EndPlay`. The summary pointed to the header, included the parameter name in the signature and counted zero declarations. Inspection at that location found one declaration and one definition, returned `void(EEndPlayReason::Type)` and pointed to the implementation. This comparison is recorded separately from the 64 assertions. Use `resharper_cpp_inspect_symbol` to confirm the signature and definition when needed.
+
+The unsuccessful-call log contained only the four expected negative and timeout cases. No plugin exception or primary-thread watchdog event appeared in the call window. The checked project files and pre-existing working-tree changes retained their original hashes.
+
+### Rebuilding 0.4.2 from public source
+
+A separate 57-file source export ran its own `build.ps1` with `--offline --rerun-tasks --no-build-cache`, the locked RD model and existing dependency caches. All 27 tasks executed in 7 minutes 31 seconds. The six isolated checks passed, including 57 downloader cases against a loopback HTTP fixture. Plugin Verifier 1.411 reported **Compatible** for `RD-263.9005.134` and downloaded 0 bytes during verification.
+
+The rebuilt plugin ZIP matched the installed test package byte for byte. Its SHA-256 is `38CB13B8B4DD1575C7DAB021E44395877EEFBB42C2DFCA2003607DE4DA73B653`. All 57 inputs, including both generated protocol files, retained their hashes through the build. Only the release notes and this validation record were updated afterward. Initializing the fresh .NET CLI home left the user and machine PATH values, the user PATH registry type and the current user's personal certificate list unchanged.
+
+## Previous release 0.4.1
 
 ### Build and isolated checks
 
@@ -567,7 +597,7 @@ Plugin Verifier **1.410** reported **Compatible** against **`RD-262.10315.191`**
 
 ## Interpretation and limits
 
-- Version 0.3.26 targets Rider 2026.3.2 on Windows (`RD-263.9005.99`). The installed sample covers seven read-only scenarios and a follow-up inspection of the `EndPlay` summary. Other coverage applies to the Rider and plugin versions recorded with each run.
+- The 0.4.2 runtime results cover the nine read-only tools on Rider 2026.3.2.1 for Windows (`RD-263.9005.134`). Registration results and earlier tests apply to the Rider and plugin versions recorded with each run.
 - Measured times are observations from selected local queries, not benchmarks, service-level targets, or performance guarantees. Cold Rider computations may be slow; moving a query off the primary thread does not guarantee an entirely hitch-free IDE.
 - Semantic coverage follows Rider's loaded project model, index, PSI contexts, and ability to map physical files. Empty, partial, unsupported, or not-indexed results must be interpreted using the response diagnostics; no text-search fallback is used to simulate semantic success.
 - An available primary-file context does not guarantee that position-based queries can reach it. The external-source routing gap and EndPlay summary inconsistency described for 0.3.17 remain unresolved; a successful status alone is not proof that all metadata or result sets are complete.
